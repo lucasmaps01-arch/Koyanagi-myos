@@ -2,7 +2,7 @@ CC      = i686-elf-gcc
 CFLAGS  = -std=gnu99 -ffreestanding -O2 -Wall -Wextra
 LDFLAGS = -T linker.ld -ffreestanding -O2 -nostdlib
 
-OBJS = boot.o kernel.o
+OBJS = boot.o kernel.o console.o keyboard.o scrolling.o
 
 all: myos.bin
 
