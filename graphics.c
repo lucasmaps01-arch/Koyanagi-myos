@@ -17,7 +17,6 @@ struct multiboot_info_v1 {
     uint64_t framebuffer_addr;
     uint32_t framebuffer_pitch, framebuffer_width, framebuffer_height;
     uint8_t framebuffer_bpp, framebuffer_type;
-    uint8_t padding[2];
     uint8_t color_info[6];
 } __attribute__((packed));
 
