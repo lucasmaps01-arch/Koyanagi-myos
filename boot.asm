@@ -10,7 +10,7 @@ align 4
 dd MAGIC
 dd FLAGS
 dd CHECKSUM
-times 5 dd 0    ; unused address fields
+times 5 dd 0    ; reserved address fields in the fixed Multiboot header layout
 dd 0          ; request graphics mode
 dd 1024       ; preferred width
 dd 768        ; preferred height

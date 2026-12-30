@@ -3,6 +3,7 @@
 #include "console.h"
 #include "io.h"
 #include "idt.h"
+#include "keyboard.h"
 
 #define KEY_QUEUE_SIZE 32
 static volatile uint8_t key_queue[KEY_QUEUE_SIZE];
@@ -38,16 +39,17 @@ static char translate(uint8_t scancode) {
         return shift_is_down() != caps_lock ? shifted_map[scancode] : base;
     return shift_is_down() ? shifted_map[scancode] : base;
 }
-static void handle_extended(uint8_t scancode) {
+static int extended_key(uint8_t scancode) {
     switch (scancode) {
-    case 0x48: console_move_cursor_up(); break;
-    case 0x50: console_move_cursor_down(); break;
-    case 0x4B: console_move_cursor_left(); break;
-    case 0x4D: console_move_cursor_right(); break;
+    case 0x48: return KEYBOARD_KEY_UP;
+    case 0x50: return KEYBOARD_KEY_DOWN;
+    case 0x4B: return KEYBOARD_KEY_LEFT;
+    case 0x4D: return KEYBOARD_KEY_RIGHT;
+    default: return 0;
     }
 }
 
-static char read_char(void) {
+static int read_key(void) {
     if (queue_read == queue_write) return 0;
     uint8_t scancode = key_queue[queue_read];
     queue_read = (uint8_t)((queue_read + 1) % KEY_QUEUE_SIZE);
@@ -62,11 +64,12 @@ static char read_char(void) {
         return 0;
     }
 
-    char character = 0;
+    int character = 0;
     if (!extended && scancode == 0x2A) left_shift = true;
     else if (!extended && scancode == 0x36) right_shift = true;
     else if (!extended && scancode == 0x3A) caps_lock = !caps_lock;
-    else if (extended) handle_extended(scancode);
+    else if (!extended && scancode == 0x01) character = KEYBOARD_KEY_ESCAPE;
+    else if (extended) character = extended_key(scancode);
     else if (scancode < sizeof(normal_map)) character = translate(scancode);
 
     extended = false;   
@@ -82,12 +85,29 @@ void keyboard_init(void) {
 }
 
 void keyboard_handle_input(void) {
-    char c = read_char();
-    if (c) console_putchar(c);
+    int key = read_key();
+    if (key > 0 && key < 256) console_putchar((char)key);
+    else if (key == KEYBOARD_KEY_LEFT) console_move_cursor_left();
+    else if (key == KEYBOARD_KEY_RIGHT) console_move_cursor_right();
+    else if (key == KEYBOARD_KEY_UP) console_move_cursor_up();
+    else if (key == KEYBOARD_KEY_DOWN) console_move_cursor_down();
 }
 
 char keyboard_getchar(void) {
-    char c;
-    while (!(c = read_char())) { }
-    return c;
+    for (;;) {
+        int key = keyboard_getkey();
+        if (key < 256) return (char)key;
+        if (key == KEYBOARD_KEY_LEFT) console_move_cursor_left();
+        else if (key == KEYBOARD_KEY_RIGHT) console_move_cursor_right();
+        else if (key == KEYBOARD_KEY_UP) console_move_cursor_up();
+        else if (key == KEYBOARD_KEY_DOWN) console_move_cursor_down();
+    }
 }
+
+int keyboard_getkey(void) {
+    int key;
+    while (!(key = keyboard_pollkey())) { }
+    return key;
+}
+
+int keyboard_pollkey(void) { return read_key(); }

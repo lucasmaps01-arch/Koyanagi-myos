@@ -32,6 +32,8 @@ uint32_t timer_uptime_seconds(void) {
     return ticks / pit_frequency;
 }
 
+uint32_t timer_ticks(void) { return ticks; }
+
 void timer_sleep_ms(uint32_t milliseconds) {
     uint32_t whole_seconds = milliseconds / 1000;
     uint32_t remainder_ms = milliseconds % 1000;

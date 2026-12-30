@@ -3,7 +3,7 @@ CC      = i686-elf-gcc
 CFLAGS  = -std=gnu99 -ffreestanding -O2 -Wall -Wextra
 LDFLAGS = -T linker.ld -ffreestanding -O2 -nostdlib -Wl,-z,noexecstack
 
-OBJS = boot.o kernel.o console.o keyboard.o scrolling.o kprintf.o splash.o serial.o gdt.o gdt_flush.o idt.o idt_stubs.o timer.o shell.o graphics.o image.o
+OBJS = boot.o kernel.o console.o keyboard.o scrolling.o kprintf.o splash.o serial.o gdt.o gdt_flush.o idt.o idt_stubs.o timer.o shell.o graphics.o image.o home.o cursor.o rtc.o mouse.o editor.o
 
 gdt_flush.o: gdt_flush.asm
 	nasm -f elf32 $< -o $@
@@ -38,4 +38,4 @@ myos.iso: myos.bin grub.cfg
 	grub-mkrescue -o myos.iso iso
 
 run: myos.iso
-	qemu-system-i386 -cdrom myos.iso -boot d -serial stdio
+	qemu-system-i386 -cdrom myos.iso -boot d -serial stdio -rtc base=localtime

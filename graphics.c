@@ -17,6 +17,8 @@ struct multiboot_info_v1 {
     uint64_t framebuffer_addr;
     uint32_t framebuffer_pitch, framebuffer_width, framebuffer_height;
     uint8_t framebuffer_bpp, framebuffer_type;
+    /* GRUB aligns the following framebuffer color-info union to 32 bits. */
+    uint8_t padding[2];
     uint8_t color_info[6];
 } __attribute__((packed));
 
@@ -60,6 +62,12 @@ static uint32_t pack_channel(uint8_t value, struct channel_info channel) {
     return ((uint32_t)value * max / 255u) << channel.position;
 }
 
+static uint32_t pack_rgb(uint32_t rgb) {
+    return pack_channel((uint8_t)(rgb >> 16), red) |
+           pack_channel((uint8_t)(rgb >> 8), green) |
+           pack_channel((uint8_t)rgb, blue);
+}
+
 static void put_pixel(uint32_t x, uint32_t y, uint32_t rgb) {
     if (!framebuffer || x >= fb_width || y >= fb_height) return;
     uint32_t pixel = pack_channel((uint8_t)(rgb >> 16), red) |
@@ -70,14 +78,58 @@ static void put_pixel(uint32_t x, uint32_t y, uint32_t rgb) {
         dest[i] = (uint8_t)(pixel >> (i * 8));
 }
 
+void graphics_set_pixel(uint32_t x, uint32_t y, uint32_t rgb) {
+    put_pixel(x, y, rgb);
+}
+
+static uint8_t unpack_channel(uint32_t pixel, struct channel_info channel) {
+    uint32_t max = (1u << channel.size) - 1u;
+    return (uint8_t)(((pixel >> channel.position) & max) * 255u / max);
+}
+
+uint32_t graphics_get_pixel(uint32_t x, uint32_t y) {
+    if (!framebuffer || x >= fb_width || y >= fb_height) return 0;
+    volatile uint8_t *src = framebuffer + y * fb_pitch + x * (fb_bpp / 8);
+    uint32_t pixel = 0;
+    for (uint8_t i = 0; i < fb_bpp / 8; ++i)
+        pixel |= (uint32_t)src[i] << (i * 8);
+    return ((uint32_t)unpack_channel(pixel, red) << 16) |
+           ((uint32_t)unpack_channel(pixel, green) << 8) |
+           unpack_channel(pixel, blue);
+}
+
+void graphics_draw_line(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1,
+                        uint32_t rgb) {
+    int32_t x = (int32_t)x0, y = (int32_t)y0;
+    int32_t end_x = (int32_t)x1, end_y = (int32_t)y1;
+    int32_t dx = end_x >= x ? end_x - x : x - end_x;
+    int32_t sx = x < end_x ? 1 : -1;
+    int32_t dy = end_y >= y ? y - end_y : end_y - y;
+    int32_t sy = y < end_y ? 1 : -1;
+    int32_t error = dx + dy;
+    for (;;) {
+        if (x >= 0 && y >= 0) put_pixel((uint32_t)x, (uint32_t)y, rgb);
+        if (x == end_x && y == end_y) break;
+        int32_t twice = 2 * error;
+        if (twice >= dy) { error += dy; x += sx; }
+        if (twice <= dx) { error += dx; y += sy; }
+    }
+}
+
 void graphics_fill_rect(uint32_t x, uint32_t y, uint32_t width,
                         uint32_t height, uint32_t rgb) {
     if (x >= fb_width || y >= fb_height) return;
     if (width > fb_width - x) width = fb_width - x;
     if (height > fb_height - y) height = fb_height - y;
-    for (uint32_t row = 0; row < height; ++row)
-        for (uint32_t col = 0; col < width; ++col)
-            put_pixel(x + col, y + row, rgb);
+    uint32_t pixel = pack_rgb(rgb);
+    uint32_t bytes_per_pixel = fb_bpp / 8;
+    for (uint32_t row = 0; row < height; ++row) {
+        volatile uint8_t *dest = framebuffer + (y + row) * fb_pitch + x * bytes_per_pixel;
+        for (uint32_t col = 0; col < width; ++col) {
+            for (uint32_t byte = 0; byte < bytes_per_pixel; ++byte)
+                dest[col * bytes_per_pixel + byte] = (uint8_t)(pixel >> (byte * 8));
+        }
+    }
 }
 
 void graphics_clear(uint32_t rgb) {
@@ -106,8 +158,23 @@ static const uint8_t alpha_font[36][7] = {
     {14,17,17,14,17,17,14}, {14,17,17,15,1,1,14},
 };
 
+static const uint8_t lower_font[26][7] = {
+    {0,0,14,1,15,17,15}, {16,16,30,17,17,17,30}, {0,0,14,16,16,17,14},
+    {1,1,15,17,17,17,15}, {0,0,14,17,31,16,14}, {6,9,8,28,8,8,8},
+    {0,0,15,17,15,1,14}, {16,16,30,17,17,17,17}, {4,0,12,4,4,4,14},
+    {2,0,6,2,2,18,12}, {16,16,18,20,24,20,18}, {12,4,4,4,4,4,14},
+    {0,0,26,21,21,21,21}, {0,0,30,17,17,17,17}, {0,0,14,17,17,17,14},
+    {0,0,30,17,30,16,16}, {0,0,15,17,15,1,1}, {0,0,22,25,16,16,16},
+    {0,0,15,16,14,1,30}, {8,8,28,8,8,9,6}, {0,0,17,17,17,19,13},
+    {0,0,17,17,17,10,4}, {0,0,17,17,21,21,10}, {0,0,17,10,4,10,17},
+    {0,0,17,17,15,1,14}, {0,0,31,2,4,8,31},
+};
+
 static void glyph_rows(char c, uint8_t rows[7]) {
-    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    if (c >= 'a' && c <= 'z') {
+        for (uint8_t i = 0; i < 7; ++i) rows[i] = lower_font[c - 'a'][i];
+        return;
+    }
     if (c >= 'A' && c <= 'Z') {
         for (uint8_t i = 0; i < 7; ++i) rows[i] = alpha_font[c - 'A'][i];
         return;
@@ -118,6 +185,10 @@ static void glyph_rows(char c, uint8_t rows[7]) {
     }
     for (uint8_t i = 0; i < 7; ++i) rows[i] = 0;
     switch (c) {
+    case ',': rows[5] = 4; rows[6] = 8; break;
+    case ';': rows[2] = 4; rows[5] = 4; rows[6] = 8; break;
+    case '<': rows[2] = 2; rows[3] = 4; rows[4] = 2; break;
+    case '*': rows[2] = 10; rows[3] = 4; rows[4] = 10; break;
     case '.': rows[6] = 4; break;
     case ':': rows[2] = rows[5] = 4; break;
     case '-': rows[3] = 14; break;
@@ -151,12 +222,53 @@ void graphics_draw_text(uint32_t x, uint32_t y, const char *text, uint32_t rgb) 
     for (; *text; ++text, x += 8) graphics_draw_char(x, y, *text, rgb, 0x000000);
 }
 
+void graphics_draw_text_transparent(uint32_t x, uint32_t y, const char *text,
+                                    uint32_t rgb) {
+    for (; *text; ++text, x += 8) {
+        uint8_t rows[7];
+        glyph_rows(*text, rows);
+        for (uint32_t row = 0; row < 7; ++row)
+            for (uint32_t col = 0; col < 5; ++col)
+                if (rows[row] & (1u << (4 - col)))
+                    put_pixel(x + col, y + row, rgb);
+    }
+}
+
+void graphics_draw_text_scaled(uint32_t x, uint32_t y, const char *text,
+                               uint32_t rgb, uint32_t scale) {
+    if (scale == 0) return;
+    for (; *text; ++text, x += 8 * scale) {
+        uint8_t rows[7];
+        glyph_rows(*text, rows);
+        for (uint32_t row = 0; row < 7; ++row)
+            for (uint32_t col = 0; col < 5; ++col)
+                if (rows[row] & (1u << (4 - col)))
+                    graphics_fill_rect(x + col * scale, y + row * scale,
+                                       scale, scale, rgb);
+    }
+}
+
 void graphics_draw_rgb_image(uint32_t x, uint32_t y, uint32_t width,
                              uint32_t height, const uint32_t *pixels) {
     if (!pixels) return;
     for (uint32_t row = 0; row < height; ++row)
         for (uint32_t col = 0; col < width; ++col)
             put_pixel(x + col, y + row, pixels[row * width + col] & 0xFFFFFF);
+}
+
+void graphics_draw_rgb_image_scaled(uint32_t x, uint32_t y,
+                                    uint32_t source_width, uint32_t source_height,
+                                    uint32_t width, uint32_t height,
+                                    const uint32_t *pixels) {
+    if (!pixels || !source_width || !source_height) return;
+    for (uint32_t row = 0; row < height; ++row) {
+        uint32_t source_y = (row * source_height) / height;
+        for (uint32_t col = 0; col < width; ++col) {
+            uint32_t source_x = (col * source_width) / width;
+            put_pixel(x + col, y + row,
+                      pixels[source_y * source_width + source_x] & 0xFFFFFF);
+        }
+    }
 }
 
 void graphics_scroll_text_up(uint32_t pixel_rows, uint32_t background) {

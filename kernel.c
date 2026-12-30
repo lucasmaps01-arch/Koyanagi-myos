@@ -8,6 +8,7 @@
 #include "timer.h"
 #include "shell.h"
 #include "graphics.h"
+#include "home.h"
 #include <stdint.h>
 
 void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_address) {
@@ -20,12 +21,5 @@ void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_address) {
     keyboard_init();      
     splash_screen();
     keyboard_getchar();   
-    console_init();      
-
-    uint16_t cs;
-    __asm__ volatile ("mov %%cs, %0" : "=r"(cs));
-    kprintf("GDT loaded, CS=0x%x\n", cs);
-
-    kprintf("Welcome to Koyanagi OS\n");
-    shell_run();
+    home_screen();
 }
