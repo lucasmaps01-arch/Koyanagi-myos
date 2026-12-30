@@ -1,3 +1,2 @@
 *.o
-*.bin
-*.iso
+myos.bin
