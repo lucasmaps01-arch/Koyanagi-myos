@@ -2,6 +2,20 @@
 #include <stdint.h>
 #include "console.h"
 #include "io.h"
+#include "idt.h"
+
+#define KEY_QUEUE_SIZE 32
+static volatile uint8_t key_queue[KEY_QUEUE_SIZE];
+static volatile uint8_t queue_read, queue_write;
+
+static void keyboard_irq(void) {
+    uint8_t next = (uint8_t)((queue_write + 1) % KEY_QUEUE_SIZE);
+    uint8_t scancode = inb(0x60);
+    if (next != queue_read) {
+        key_queue[queue_write] = scancode;
+        queue_write = next;
+    }
+}
 
 static const char normal_map[128] = {
     0,0,'1','2','3','4','5','6','7','8','9','0','-','=', '\b','\t',
@@ -32,24 +46,48 @@ static void handle_extended(uint8_t scancode) {
     case 0x4D: console_move_cursor_right(); break;
     }
 }
-void keyboard_handle_input(void) {
-    if (!(inb(0x64) & 1)) return;
-    uint8_t scancode = inb(0x60);
-    if (scancode == 0xE0) { extended = true; return; }
+
+static char read_char(void) {
+    if (queue_read == queue_write) return 0;
+    uint8_t scancode = key_queue[queue_read];
+    queue_read = (uint8_t)((queue_read + 1) % KEY_QUEUE_SIZE);
+    if (scancode == 0xE0) { extended = true; return 0; }
+
     bool released = scancode & 0x80;
     uint8_t key = scancode & 0x7F;
     if (released) {
         if (!extended && key == 0x2A) left_shift = false;
         if (!extended && key == 0x36) right_shift = false;
-        extended = false; return;
+        extended = false;
+        return 0;
     }
+
+    char character = 0;
     if (!extended && scancode == 0x2A) left_shift = true;
     else if (!extended && scancode == 0x36) right_shift = true;
     else if (!extended && scancode == 0x3A) caps_lock = !caps_lock;
     else if (extended) handle_extended(scancode);
-    else if (scancode < sizeof(normal_map)) {
-        char character = translate(scancode);
-        if (character) console_putchar(character);
-    }
-    extended = true;
+    else if (scancode < sizeof(normal_map)) character = translate(scancode);
+
+    extended = false;   
+    return character;
+}
+
+void keyboard_init(void) {
+    left_shift = right_shift = caps_lock = extended = false;
+    queue_read = queue_write = 0;
+    irq_register_handler(1, keyboard_irq);
+    irq_unmask(1);
+    __asm__ volatile ("sti");
+}
+
+void keyboard_handle_input(void) {
+    char c = read_char();
+    if (c) console_putchar(c);
+}
+
+char keyboard_getchar(void) {
+    char c;
+    while (!(c = read_char())) { }
+    return c;
 }
