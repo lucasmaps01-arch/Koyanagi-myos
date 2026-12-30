@@ -7,11 +7,14 @@
 #include "idt.h"
 #include "timer.h"
 #include "shell.h"
+#include "graphics.h"
 #include <stdint.h>
 
-void kernel_main(void) {
+void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_address) {
     gdt_init();
     idt_init();
+    if (multiboot_magic == 0x2BADB002u)
+        graphics_init(multiboot_info_address);
     timer_init(100);
     serial_init();
     keyboard_init();      

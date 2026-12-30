@@ -1,6 +1,7 @@
 MBALIGN  equ 1<<0
 MEMINFO  equ 1<<1
-FLAGS    equ MBALIGN | MEMINFO
+VIDEO    equ 1<<2
+FLAGS    equ MBALIGN | MEMINFO | VIDEO
 MAGIC    equ 0x1BADB002
 CHECKSUM equ -(MAGIC + FLAGS)
 
@@ -9,6 +10,11 @@ align 4
 dd MAGIC
 dd FLAGS
 dd CHECKSUM
+times 5 dd 0    ; unused address fields
+dd 0          ; request graphics mode
+dd 1024       ; preferred width
+dd 768        ; preferred height
+dd 32         ; preferred depth
 
 section .bss
 align 16
@@ -21,6 +27,8 @@ global _start
 extern kernel_main
 _start:
     mov esp, stack_top
+    push ebx                 ; Multiboot information pointer (second C argument)
+    push eax                 ; Multiboot boot magic (first C argument)
     call kernel_main
     cli
 .hang:

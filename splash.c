@@ -1,6 +1,9 @@
 #include "splash.h"
 #include "console.h"
 #include "kprintf.h"
+#include "graphics.h"
+#include "timer.h"
+extern const unsigned char image_data[];
 
 #define COL_TITLE  0x0B  /* light cyan  */
 #define COL_TEXT   0x0F  /* white       */
@@ -84,6 +87,19 @@ static void progress_bar(size_t row) {
 }
 
 void splash_screen(void) {
+    if (graphics_is_available()) {
+        uint32_t width = graphics_width();
+        uint32_t height = graphics_height();
+        uint32_t center_x = width / 2;
+        uint32_t center_y = height / 2;
+        graphics_clear(0x000000);
+        graphics_draw_rgb_image(center_x - 160, center_y - 150, 320, 200,
+                                (const uint32_t *)image_data);
+        graphics_draw_text(center_x - 44, center_y + 80, "KOYANAGI OS", 0xFFFFFF);
+        graphics_draw_text(center_x - 52, center_y + 150, "PRESS ANY KEY", 0x777777);
+        timer_sleep_ms(250);
+        return;
+    }
     console_init();
 
     draw_logo(2, COL_TITLE);
